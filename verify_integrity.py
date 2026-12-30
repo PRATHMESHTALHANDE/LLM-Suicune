@@ -33,12 +33,14 @@ TRACKED_FILES = (
 )
 
 
+_TEXT_EXTENSIONS = frozenset({".py", ".json", ".md", ".txt", ".yml", ".yaml", ".toml"})
+
+
 def _hash_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    raw = path.read_bytes()
+    if path.suffix.lower() in _TEXT_EXTENSIONS:
+        raw = raw.replace(b"\r\n", b"\n")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def generate_manifest(base_dir: Path, manifest_path: Path | None = None) -> Path:
@@ -68,8 +70,12 @@ def verify_manifest(base_dir: Path, manifest_path: Path | None = None) -> tuple[
             errors.append(f"Malformed manifest line {line_no}: {raw_line!r}")
             continue
         expected_hash, rel = parts
-        file_path = base_dir / rel
-        if not file_path.is_file():
+        base_resolved = base_dir.resolve()
+        file_path = (base_dir / rel).resolve()
+        if not file_path.is_relative_to(base_resolved):
+            errors.append(f"Path traversal rejected in manifest line {line_no}: {rel!r}")
+            continue
+        if file_path.is_symlink() or not file_path.is_file():
             errors.append(f"Missing file: {rel}")
             continue
         actual_hash = _hash_file(file_path)

@@ -191,8 +191,9 @@ def parse_and_validate_target(
         resolved_ips = _resolve_host_ips(canonical_host, port) if resolve_dns else ()
 
     all_loopback = bool(resolved_ips) and all(_is_loopback_ip(ip) for ip in resolved_ips)
+    is_literal_loopback = (ip_obj is not None and all_loopback) or canonical_host == "localhost"
 
-    if all_loopback:
+    if is_literal_loopback and all_loopback:
         return ValidatedTarget(
             raw_url=url.strip(),
             scheme=scheme,
@@ -202,6 +203,24 @@ def parse_and_validate_target(
             is_loopback=True,
             mode="loopback-only",
         )
+
+    # Reject non-literal hostnames resolving to loopback/private/link-local/metadata/reserved IPs
+    for ip_str in resolved_ips:
+        ip_val = _try_parse_ip(ip_str)
+        if ip_val is not None:
+            if isinstance(ip_val, ipaddress.IPv6Address) and ip_val.ipv4_mapped is not None:
+                ip_val = ip_val.ipv4_mapped
+            if (
+                ip_val.is_loopback
+                or ip_val.is_link_local
+                or ip_val.is_private
+                or ip_val.is_unspecified
+                or ip_val.is_multicast
+                or ip_val.is_reserved
+            ):
+                raise EgressPolicyError(
+                    f"Target {canonical_host}:{port} resolved to disallowed internal/metadata IP {ip_str}"
+                )
 
     # Non-loopback target requires explicit host:port match
     allowed = (canonical_host, port) in allowlist

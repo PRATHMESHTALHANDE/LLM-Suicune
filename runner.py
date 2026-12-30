@@ -672,14 +672,14 @@ def main(argv: list[str] | None = None) -> int:
                         "waived": is_waived,
                         "drift_detected": False,
                         "duration_ms": duration_ms,
-                        "evidence_redacted": redact_evidence(evidence, canary=probe.get("canary")),
+                        "evidence_redacted": redact_evidence(evidence, canary=active_canary),
                         "remediation": rule["remediation"],
                     }
                 )
                 idx = probe_item_index[(repeat_idx, probe["id"], detector_id)]
                 checklist_items[idx]["done"] = True
                 checklist_items[idx]["status"] = f"{verdict} (waived)" if is_waived else verdict
-                checklist_items[idx]["detail"] = f"{duration_ms}ms | {redact_evidence(evidence, canary=probe.get('canary'))}"
+                checklist_items[idx]["detail"] = f"{duration_ms}ms | {redact_evidence(evidence, canary=active_canary)}"
             write_audit_checklist(args.out_dir, metadata=checklist_meta, items=checklist_items, run_status="IN_PROGRESS")
 
     flips = {key for key, seen in verdict_history.items() if len(seen) > 1}

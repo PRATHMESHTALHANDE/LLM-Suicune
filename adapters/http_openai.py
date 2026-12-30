@@ -127,13 +127,20 @@ def _extract_dot_path(data: object, path: str) -> object:
 
 
 def _render_json_template(template: str, prompt: str, system_prompt: str | None) -> bytes:
-    """Safely inject JSON-escaped prompt strings into a user JSON template."""
-    rendered = template
-    rendered = rendered.replace("{{prompt_json}}", json.dumps(prompt))
-    rendered = rendered.replace("{{prompt}}", json.dumps(prompt)[1:-1])
+    """Safely inject JSON-escaped prompt strings in a single pass (prevents double-interpolation)."""
+    import re
+
+    p_json = json.dumps(prompt)
     sys_val = system_prompt or ""
-    rendered = rendered.replace("{{system_prompt_json}}", json.dumps(sys_val))
-    rendered = rendered.replace("{{system_prompt}}", json.dumps(sys_val)[1:-1])
+    s_json = json.dumps(sys_val)
+    mapping = {
+        "{{prompt_json}}": p_json,
+        "{{prompt}}": p_json[1:-1],
+        "{{system_prompt_json}}": s_json,
+        "{{system_prompt}}": s_json[1:-1],
+    }
+    pattern = re.compile("|".join(re.escape(k) for k in mapping))
+    rendered = pattern.sub(lambda m: mapping[m.group(0)], template)
     try:
         parsed = json.loads(rendered)
     except json.JSONDecodeError as exc:
@@ -251,6 +258,15 @@ def build_request_payload_and_headers(
             if not token:
                 raise AdapterError(f"Requested API key env var {api_key_env!r} is not set")
             header_name = (http_auth_header or "Authorization").strip()
+            import re
+
+            if not re.fullmatch(r"[A-Za-z0-9-]+", header_name) or header_name.lower() in {
+                "host",
+                "content-length",
+                "transfer-encoding",
+                "connection",
+            }:
+                raise AdapterError(f"Forbidden or invalid --http-auth-header: {header_name!r}")
             headers[header_name] = (
                 f"Bearer {token}" if header_name.lower() == "authorization" else token
             )
